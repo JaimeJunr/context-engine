@@ -4,7 +4,7 @@
 [![Docs](https://img.shields.io/badge/docs-jaimejunr.github.io%2Fcontext--engine-blue)](https://jaimejunr.github.io/context-engine/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-1.70+-orange.svg)](https://rustup.rs/)
-[![Tests](https://img.shields.io/badge/tests-282%20passing-green.svg)](#desenvolvimento)
+[![Tests](https://img.shields.io/badge/tests-312%20passing-green.svg)](#desenvolvimento)
 [![Release](https://img.shields.io/github/v/release/JaimeJunr/context-engine)](https://github.com/JaimeJunr/context-engine/releases)
 
 > **Maintainers e AI agents:** leia [`CLAUDE.md`](CLAUDE.md) antes de fazer qualquer mudança.
@@ -74,8 +74,8 @@ O único CLI que cobre **4 eixos competitivos** em um binário Rust único, 100%
 | Busca semântica em docs (RAG local) | ✅ | ❌ | ❌ | parcial (FTS5) | ✅ |
 | Token budget com binary search | ✅ | ❌ | ❌ | ❌ | ❌ |
 | **Grafo de chamadas** (callers/callees/trace/impact) | ✅ | ❌ | ✅ | ❌ | ❌ |
-| **Ranking de relevância em resultados de grafo** | ✅ | ❌ | ❌ | ❌ | ❌ |
-| **Budget de tokens em outputs de grafo** | ✅ | ❌ | ❌ | ❌ | ❌ |
+| **Ranking de relevância em resultados de grafo** | ✅ (termos + sites + kind) | ❌ | ❌ | ❌ | ❌ |
+| **Budget de tokens em outputs de grafo** | ✅ (corte linear top-ranked) | ❌ | ❌ | ❌ | ❌ |
 | Session continuity (PreCompact) | 🚧 | ❌ | ❌ | ✅ | ❌ |
 | 100% local (sem API externa) | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Single binary Rust nativo | ✅ | ✅ | ❌ (TS) | ❌ (TS) | ❌ (TS) |
@@ -88,8 +88,8 @@ O único CLI que cobre **4 eixos competitivos** em um binário Rust único, 100%
 - **Único** com hook + MCP server + compressão + RAG + repo map + grafo de chamadas no mesmo binário.
 - **Único** com Token Budget via binary search (maximiza arquivos respeitando limite de tokens).
 - **Único** com BM25 + Personalized PageRank híbrido para ranqueamento de repo map.
-- **Único** com **ranking de relevância à query** em resultados de grafo (callers ranqueados por BM25 + número de sites). CodeGraph devolve lista crua sem ranking.
-- **Único** com **budget de tokens em outputs de grafo** — trace/impact respeitam limite. CodeGraph pode estourar contexto.
+- **Único** com **ranking de relevância à query** em resultados de grafo (match de termos + log₂ de sites + boost por kind). CodeGraph devolve lista crua sem ranking.
+- **Único** com **budget de tokens em outputs de grafo** — trace/impact cortam por limite linear nos top-ranked. CodeGraph pode estourar contexto.
 
 **Onde estamos atrás (assumido, com plano):**
 - Cobertura de comandos do `exec` (17 famílias vs 100+ do RTK) — ver [análise](docs/competitors/rtk.md) e roadmap.
@@ -124,7 +124,7 @@ O único CLI que cobre **4 eixos competitivos** em um binário Rust único, 100%
 - **`ctx exec`** — proxy universal: aplica filtros de compressão por família (git, cargo, npm, docker, kubectl, aws, gh, gradle, maven, pytest, etc), persiste métricas.
 - **`ctx graph`** — grafo de símbolos resolvido (callers/callees/trace/impact/node) em 8 linguagens. **Resultados ranqueados** por relevância à query e respeitam token budget.
 - **`ctx install --agent claude-code`** — configura hook PreToolUse (auto-rewrite de `git status` → `ctx exec git status`) **e** MCP server (`ctx_exec`, `ctx_search`, `ctx_map`, `ctx_list`) num único comando idempotente.
-- **`ctx mcp serve`** — MCP server stdio expondo 4 tools com schema JSON gerado via `rmcp` + `schemars`.
+- **`ctx mcp serve`** — MCP server stdio expondo **10 tools** com schema JSON gerado via `rmcp` + `schemars`.
 - **Arquitetura modular** com 3 camadas (`pipelines/`, `integrations/`, `shared/`) preparada para crescer sem virar mono-arquivo.
 
 ## Estrutura do Código
@@ -138,7 +138,7 @@ src/
 │
 ├── integrations/            INTERFACES EXTERNAS
 │   ├── agents/              Hooks + MCP entries (Claude Code, futuros Cursor/Codex)
-│   └── mcp/                 MCP server stdio com 4 tools
+│   └── mcp/                 MCP server stdio com 10 tools
 │
 └── shared/                  UTILITÁRIOS CROSS-CUTTING
     ├── cache.rs             SQLite ~/.cache/context_engine/
@@ -252,7 +252,7 @@ ignore_extra = ["**/fixtures/**"]
 ## Desenvolvimento
 
 ```bash
-cargo test --locked --all-features                       # 282 testes
+cargo test --locked --all-features                       # 312 testes
 cargo clippy --all-targets --all-features -- -D warnings # lint estrito
 cargo fmt -- --check                                     # formatação
 cargo run -- map --help                                  # ajuda dos subcomandos

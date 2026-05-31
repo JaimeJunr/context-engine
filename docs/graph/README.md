@@ -11,21 +11,21 @@ Diferente do `grep` tradicional, o `ctx graph` entende a semântica do código, 
 O pipeline do `ctx graph` é dividido em cinco etapas fundamentais:
 
 ```
-[Código Fonte] ──> Extractor (Tree-Sitter) ──> Framework Router ──> SQLite Store ──> Query & Ranking (PageRank/BM25)
+[Código Fonte] ──> Extractor (Tree-Sitter) ──> Framework Router ──> SQLite Store ──> Query & Ranking ──> Token Budget
 ```
 
 1. **Scanner & Extractor**: O scanner descobre os arquivos no projeto (respeitando as regras de `.gitignore`). Cada arquivo é analisado usando **Tree-Sitter** para extrair declarações de símbolos (classes, métodos, funções, etc.), chamadas (`call sites`), e `imports` de módulos.
 2. **Framework Routing**: Detecta definições de rotas HTTP para frameworks conhecidos e injeta símbolos sintéticos do tipo `route::METODO /path` vinculados às suas respectivas funções handler.
-3. **Persistência**: As informações extraídas são limpas de forma idempotente e salvas em um banco de dados SQLite unificado localizado em `~/.cache/context_engine/graph.db`.
-4. **Ranking & BM25**: Para as buscas, as queries textuais são resolvidas usando um algoritmo de relevância híbrido baseado em **BM25** (no nome dos símbolos) combinado com métricas de conectividade do grafo (PageRank e contagem de call sites).
-5. **Token Budget**: Os resultados passam por um algoritmo de busca binária para limitar e ajustar perfeitamente o tamanho do output em número de tokens de acordo com o contexto disponível do LLM.
+3. **Persistência**: As informações extraídas são limpas de forma idempotente por arquivo (`clear_file` + insert) e salvas em SQLite em `~/.cache/context_engine/graph.db`. Não há file watcher — re-indexe com `ctx graph index` após mudanças.
+4. **Ranking**: Resultados de `callers`/`callees`/`trace` são ordenados por score heurístico (`src/pipelines/graph/query.rs::score_node`): boost se termos da `--query` aparecem no nome/qualified, `log₂` do número de call sites (centralidade), e peso leve por `kind` (function/method > struct > variable). **Não** usa BM25 nem PageRank do pipeline `map`.
+5. **Token Budget**: Com `--max-tokens`, os nós já ranqueados são incluídos em ordem até estourar o limite (estimativa 1 token ≈ 4 chars) — corte linear, não binary search.
 
 ---
 
 ## 🛠️ Subcomandos Disponíveis
 
 ### 1. `ctx graph index`
-Indexa (ou re-indexa de forma incremental) os diretórios especificados.
+Indexa os diretórios especificados (re-indexação idempotente por arquivo; varre todos os arquivos elegíveis a cada execução).
 
 ```bash
 ctx graph index --dirs src
@@ -65,7 +65,8 @@ ctx graph impact migrate_db
 Detalha as propriedades e o local exato onde um símbolo está definido no grafo.
 
 ```bash
-ctx graph node "route::GET /users/:id"
+# Busca por nome do símbolo (ex.: rota sintética ou handler)
+ctx graph node "GET /users/:id"
 ```
 
 ---
@@ -90,7 +91,7 @@ Uma das funcionalidades mais poderosas do `ctx graph` é o suporte nativo a rota
 
 ## 💎 Diferenciais Exclusivos vs CodeGraph e RTK
 
-1.  **Resultados Ranqueados:** O CodeGraph retorna listas cruas de callers/callees. O `ctx graph` ranqueia os resultados usando a query textual com BM25 + PageRank para garantir que os símbolos mais relevantes para a tarefa do agente apareçam primeiro.
+1.  **Resultados Ranqueados:** O CodeGraph retorna listas cruas de callers/callees. O `ctx graph` ordena por relevância heurística à `--query` (termos no nome + popularidade por sites + kind).
 2.  **Deduplicação Inteligente de Call Sites:** Se um método é chamado 10 vezes pelo mesmo chamador, o `ctx graph` agrupa os call sites em uma única entrada reduzida, economizando tokens preciosos.
-3.  **Token Budget Integration:** As buscas respeitam a flag `--max-tokens` do seu agente através de busca binária robusta no output final do grafo.
-4.  **100% Local e Rápido:** Construído em Rust e usando o poder do SQLite e Tree-Sitter, indexa projetos gigantescos em segundos com threads paralelas via `rayon`.
+3.  **Token Budget Integration:** `--max-tokens` corta o output nos símbolos top-ranked já ordenados (corte linear).
+4.  **100% Local e Rápido:** Construído em Rust com SQLite e Tree-Sitter; indexação paralela via `rayon`.

@@ -3,7 +3,7 @@
 `ctx install --agent <name>` configura **dois mecanismos** no agente de codificação, juntos no mesmo `settings.json`:
 
 1. **Hook `PreToolUse`** que redireciona comandos Bash cobertos para `ctx exec` automaticamente (compressão de output).
-2. **MCP server `ctx`** expondo `ctx_exec`, `ctx_search`, `ctx_map`, `ctx_list` como tools nominais (chamadas explícitas pelo agente).
+2. **MCP server `ctx`** expondo **10 tools** (`ctx_exec`, `ctx_search`, `ctx_map`, `ctx_list`, mais seis de grafo) como chamadas explícitas pelo agente.
 
 Os dois coexistem: o hook captura Bash calls existentes, o MCP server permite que o agente invoque tools por nome quando faz sentido (ex: `ctx_search` para busca semântica em docs indexadas).
 
@@ -14,7 +14,7 @@ Resultado prático: o agente roda `git status` normalmente; o hook reescreve par
 | Agente | Status | Escopo padrão |
 |--------|--------|---------------|
 | Claude Code | ✅ disponível | `~/.claude/settings.json` |
-| Claude Desktop | ✅ disponível | `~/*.../claude_desktop_config.json` |
+| Claude Desktop | ✅ disponível | Ver [caminhos por SO](#claude-desktop) abaixo |
 | Cursor | 🚧 próxima entrega | — |
 | Codex CLI | 🚧 próxima entrega | — |
 | opencode | 🚧 próxima entrega | — |
@@ -47,7 +47,24 @@ ctx install --agent claude-desktop
 ctx uninstall --agent claude-desktop
 ```
 
-Reinicie sessões abertas do agente para o hook entrar em vigor.
+O installer escreve apenas o bloco `mcpServers` (Claude Desktop **não** suporta hooks `PreToolUse`).
+
+**Caminhos do config** (`claude_desktop_config.json`), resolvidos por `dirs::config_dir()`:
+
+| SO | Caminho |
+|---|---|
+| Linux | `~/.config/Claude/claude_desktop_config.json` |
+| macOS | `~/Library/Application Support/Claude/claude_desktop_config.json` |
+| Windows | `%APPDATA%\Claude\claude_desktop_config.json` |
+
+**Após instalar:** feche e reabra o app Claude Desktop (ou reinicie o processo) para recarregar o MCP. Não é necessário “nova sessão de chat” como no Claude Code — basta o app reler o JSON.
+
+### Reinício por agente
+
+| Agente | O que fazer após `ctx install` |
+|---|---|
+| Claude Code | Inicie uma **nova sessão** de chat para o hook `PreToolUse` e o MCP entrarem em vigor |
+| Claude Desktop | **Reabra o app** para recarregar `claude_desktop_config.json` (só MCP, sem hook) |
 
 ## O que é escrito no `settings.json`
 
