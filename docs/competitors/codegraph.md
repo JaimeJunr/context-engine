@@ -52,16 +52,16 @@ Roda como **MCP server (stdio)**. Installer interativo configura cada agente aut
 |---|---|---|
 | Grafo de chamadas resolvido | callers/callees/trace/impact com dispatch dinâmico | ✅ callers/callees/trace/impact/node (sem dispatch dinâmico ainda) |
 | Resolução de referências | call→def, import→source, herança, interface→impl | ✅ call→def por nome simples; imports cross-file; sem herança ainda |
-| **Ranking de relevância em resultados** | ❌ lista crua | ✅ BM25(query) + número de sites |
-| **Budget de tokens em outputs de grafo** | ❌ pode estourar contexto | ✅ binary search igual ao `map` |
+| **Ranking de relevância em resultados** | ❌ lista crua | ✅ match de termos + log₂(sites) + boost kind |
+| **Budget de tokens em outputs de grafo** | ❌ pode estourar contexto | ✅ corte linear nos top-ranked |
 | **Dedup de sites de chamada similares** | ❌ | ✅ caller com N sites → 1 entrada + array de sites |
 | MCP server nativo | stdio, 9 tools | stdio, **10 tools** (4 + 6 de grafo) |
-| Framework-aware routing | URL pattern → handler em 14+ frameworks | 🚧 ausente |
+| Framework-aware routing | URL pattern → handler em 14+ frameworks | ✅ parcial (Rails, Grails, NestJS) |
 | Live file watcher | FSEvents/inotify, debounce 2s | 🚧 re-indexação manual via `ctx graph index` |
 | Dispatch dinâmico / herança | sim | 🚧 ausente |
-| Linguagens | 19+ | **7** (TS, Py, Ruby, Go, Rust, Java, Groovy) |
+| Linguagens | 19+ | **8** no grafo (TS, JS, Py, Ruby, Go, Rust, Java, Groovy) |
 | Busca textual | SQLite FTS5 | BM25 in-memory + grafo SQLite |
-| Installer multi-agente | auto-configura 5 agentes | 1 (Claude Code) |
+| Installer multi-agente | auto-configura 5 agentes | 2 (Claude Code, Claude Desktop) |
 
 ## O que `ctx` faz que ele não faz
 

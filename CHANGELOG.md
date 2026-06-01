@@ -12,6 +12,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 > Próximas fases v0.3.0+: ver [docs/v0.2-roadmap.md](docs/v0.2-roadmap.md) — file watcher, FTS5, dispatch dinâmico, mais frameworks (Spring/Django/Express), session continuity.
 
+### Semana 2026-05-24 — 2026-05-31
+
+Sincronização pós-v0.2.0: correções factuais de documentação, higiene de repositório e estabilidade de CI em macOS.
+
+#### Added
+
+_(nenhuma feature nova de produto nesta janela — entregas principais já documentadas em [0.2.0])_
+
+#### Changed
+
+- Documentação do pipeline `graph`: ranking descrito como heurística (match de termos da query + log₂ de sites + boost por `kind`), não BM25+PageRank; budget de tokens linear nos resultados, não binary search.
+- Contagem de tools do MCP server corrigida para **10** em `README.md` e guias (antes constava 4 em trechos desatualizados).
+- `docs/guides/agent-integration.md`: caminhos do `claude_desktop_config.json` por SO; reinício separado (Claude Code = nova sessão; Claude Desktop = reler config).
+
+#### Removed
+
+- Diretório `.claude/` removido do tracking git (`git rm --cached`); permanece no `.gitignore` — cópias locais intactas.
+
+#### Fixed
+
+- CI macOS: testes de integração `desktop_*` em `tests/agent_install.rs` restritos a Linux (`#[cfg(target_os = "linux")]`) — `dirs::config_dir()` no macOS resolve para `~/Library/Application Support`, não `XDG_CONFIG_HOME`.
+
 ## [0.2.0] - 2026-05-25
 
 Foco: **paridade total nas 5 linguagens prioritárias (Java, Groovy, Ruby, Rust, JS/TS) + framework-aware routing** para Grails, Rails e NestJS. Primeiro passo formal do roadmap para fechar gap competitivo vs CodeGraph.
