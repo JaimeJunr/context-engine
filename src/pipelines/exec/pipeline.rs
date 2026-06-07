@@ -14,6 +14,12 @@ use super::types::FilterConfig;
 /// 7. Limite absoluto de linhas
 /// 8. Mensagem para saída vazia
 pub fn apply_pipeline(input: &str, config: &FilterConfig) -> String {
+    apply_pipeline_with(input, config, true)
+}
+
+/// Igual a `apply_pipeline`, mas permite suprimir o estágio 8 (`on_empty`).
+/// Usado por `run_proxy_capture` quando o subprocesso falhou (exit != 0).
+pub fn apply_pipeline_with(input: &str, config: &FilterConfig, use_on_empty: bool) -> String {
     // Estágio 0: pré-processamento opcional
     let preprocessed;
     let input = if let Some(f) = config.preprocess {
@@ -23,53 +29,48 @@ pub fn apply_pipeline(input: &str, config: &FilterConfig) -> String {
         input
     };
 
-    // Estágio 1: remoção de escapes ANSI
     let s1 = if config.strip_ansi {
         strip_ansi_escapes(input)
     } else {
         input.to_string()
     };
 
-    // Estágio 2: substituições textuais (encadeáveis, linha a linha)
     let s2 = apply_replacements(&s1, &config.replacements);
 
-    // Estágio 3: curto-circuito global
     if let Some(msg) = check_global_match(&s2, &config.match_output) {
         return msg;
     }
 
-    // Estágio 4: seleção de linhas
     let s4 = filter_lines(
         &s2,
         &config.strip_lines_matching,
         &config.keep_lines_matching,
     );
 
-    // Estágio 5: truncamento por linha
     let s5 = if let Some(width) = config.truncate_lines_at {
         truncate_lines(&s4, width)
     } else {
         s4
     };
 
-    // Estágio 6: head/tail
     let s6 = apply_head_tail(&s5, config.head_lines, config.tail_lines);
 
-    // Estágio 7: limite absoluto
     let s7 = if let Some(max) = config.max_lines {
         limit_lines(&s6, max)
     } else {
         s6
     };
 
-    // Estágio 8: mensagem para vazio
-    if s7.trim().is_empty() {
+    apply_on_empty(s7, config, use_on_empty)
+}
+
+fn apply_on_empty(output: String, config: &FilterConfig, use_on_empty: bool) -> String {
+    if output.trim().is_empty() && use_on_empty {
         if let Some(msg) = &config.on_empty {
             return msg.clone();
         }
     }
-
-    s7
+    output
 }
 
 /// Estágio 1: remove códigos de escape ANSI/VT100
@@ -141,19 +142,24 @@ fn filter_lines(input: &str, strip: &[String], keep: &[String]) -> String {
     filtered.join("\n")
 }
 
-/// Estágio 5: truncamento por largura
+/// Estágio 5: truncamento por largura (respeita fronteiras UTF-8)
 fn truncate_lines(input: &str, width: usize) -> String {
     input
         .lines()
-        .map(|line| {
-            if line.len() > width {
-                &line[..width]
-            } else {
-                line
-            }
-        })
+        .map(|line| truncate_line_at(line, width))
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+fn truncate_line_at(line: &str, width: usize) -> &str {
+    if line.len() <= width {
+        return line;
+    }
+    let mut end = width;
+    while end > 0 && !line.is_char_boundary(end) {
+        end -= 1;
+    }
+    &line[..end]
 }
 
 /// Estágio 6: retenção de head/tail
@@ -481,5 +487,28 @@ mod tests {
             result.contains("WARNING: ignorável"),
             "conteúdo original deve estar presente"
         );
+    }
+
+    #[test]
+    fn truncate_lines_respeita_fronteira_utf8() {
+        let line = "a".repeat(99) + "🎉";
+        let input = format!("{line}\noutra linha");
+        let mut config = default_config();
+        config.truncate_lines_at = Some(100);
+
+        let result = apply_pipeline(&input, &config);
+
+        assert!(result.contains(&"a".repeat(99)));
+        assert!(!result.contains('🎉'));
+    }
+
+    #[test]
+    fn on_empty_suprimido_quando_use_on_empty_false() {
+        let mut config = default_config();
+        config.on_empty = Some("ok".to_string());
+
+        let result = apply_pipeline_with("", &config, false);
+
+        assert_eq!(result, "", "falha não deve mascarar saída vazia como ok");
     }
 }

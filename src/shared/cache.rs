@@ -140,11 +140,15 @@ pub fn git_commit_key(dirs: &[String]) -> String {
                 if status.stdout.is_empty() {
                     return sha;
                 }
+                // Repo dirty: chave reflete o working tree (invalida ao mudar arquivos)
+                let mut key_material = sha.into_bytes();
+                key_material.extend_from_slice(&status.stdout);
+                return format!("dirty-{}", sha256_hex(&key_material));
             }
         }
     }
 
-    // Dirty ou não-git: hash dos primeiros 32 bytes de dirs.join(",")
+    // Não-git ou git indisponível: hash estável dos dirs
     let raw = dirs.join(",");
     let bytes = &raw.as_bytes()[..raw.len().min(32)];
     format!("dirty-{}", sha256_hex(bytes))
@@ -249,5 +253,55 @@ mod tests {
     #[test]
     fn test_git_commit_key_empty_dirs() {
         assert_eq!(git_commit_key(&[]), "no-dirs");
+    }
+
+    #[test]
+    fn test_git_commit_key_dirty_muda_com_working_tree() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path();
+        std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(repo)
+            .status()
+            .expect("git init");
+        std::process::Command::new("git")
+            .args(["config", "user.email", "test@example.com"])
+            .current_dir(repo)
+            .status()
+            .unwrap();
+        std::process::Command::new("git")
+            .args(["config", "user.name", "Test"])
+            .current_dir(repo)
+            .status()
+            .unwrap();
+        std::fs::write(repo.join("file.txt"), "v1").unwrap();
+        std::process::Command::new("git")
+            .args(["add", "file.txt"])
+            .current_dir(repo)
+            .status()
+            .unwrap();
+        std::process::Command::new("git")
+            .args(["commit", "-m", "init"])
+            .current_dir(repo)
+            .status()
+            .unwrap();
+
+        let dir = repo.to_str().unwrap().to_string();
+        let clean_key = git_commit_key(std::slice::from_ref(&dir));
+        assert!(
+            !clean_key.starts_with("dirty-"),
+            "repo limpo deve usar SHA do commit, obtido: {clean_key}"
+        );
+
+        std::fs::write(repo.join("file.txt"), "v2").unwrap();
+        let dirty_key = git_commit_key(&[dir]);
+        assert!(
+            dirty_key.starts_with("dirty-"),
+            "repo dirty deve usar chave dirty-*, obtido: {dirty_key}"
+        );
+        assert_ne!(
+            clean_key, dirty_key,
+            "chave deve mudar quando working tree muda"
+        );
     }
 }
