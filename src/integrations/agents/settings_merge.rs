@@ -123,6 +123,8 @@ pub fn insert_mcp_server(settings: &mut Value, name: &str, command: &str, args: 
         if is_ctx_hook(existing) {
             return;
         }
+        // Não sobrescreve configuração existente do usuário (evita perda de dados).
+        return;
     }
 
     servers_obj.insert(
@@ -359,5 +361,23 @@ mod tests {
         insert_mcp_server(&mut s, "ctx", "ctx", &["mcp", "serve"]);
         remove_ctx_mcp_servers(&mut s);
         assert_eq!(s, json!({}), "settings deve ficar vazio");
+    }
+
+    #[test]
+    fn mcp_insert_nao_sobrescreve_entrada_existente_do_usuario() {
+        let mut s = json!({
+            "mcpServers": {
+                "ctx": {
+                    "command": "/usr/local/bin/custom-ctx",
+                    "args": ["--custom"]
+                }
+            }
+        });
+        let snapshot = s.clone();
+        insert_mcp_server(&mut s, "ctx", "ctx", &["mcp", "serve"]);
+        assert_eq!(
+            s, snapshot,
+            "entrada existente do usuário não deve ser sobrescrita"
+        );
     }
 }
