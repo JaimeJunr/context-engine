@@ -115,36 +115,41 @@ pub fn cache_set_refs(key: &str, refs: &[String]) {
 }
 
 /// Retorna chave representando o estado git do repo nos dirs fornecidos.
-/// Se repo limpo: SHA do commit HEAD. Se dirty ou não-git: "dirty-<hash>".
+/// Se repo limpo: SHA do commit HEAD.
+/// Se dirty: `dirty-<head-sha>-<hash(porcelain)>` para invalidar ao mudar o working tree.
+/// Se não-git: `dirty-<hash(dirs)>` (sem porcelain disponível).
 pub fn git_commit_key(dirs: &[String]) -> String {
     if dirs.is_empty() {
         return "no-dirs".to_string();
     }
     let dir = &dirs[0];
 
-    // Tentar obter SHA do HEAD
     let head_output = std::process::Command::new("git")
         .args(["-C", dir, "rev-parse", "HEAD"])
         .output();
 
-    if let Ok(out) = head_output {
-        if out.status.success() {
-            let sha = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let head_sha = head_output
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .filter(|s| !s.is_empty());
 
-            // Verificar se repo está limpo
-            let status_output = std::process::Command::new("git")
-                .args(["-C", dir, "status", "--porcelain"])
-                .output();
+    let status_output = std::process::Command::new("git")
+        .args(["-C", dir, "status", "--porcelain"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success());
 
-            if let Ok(status) = status_output {
-                if status.stdout.is_empty() {
-                    return sha;
-                }
-            }
+    if let (Some(sha), Some(status)) = (head_sha.as_ref(), status_output.as_ref()) {
+        if status.stdout.is_empty() {
+            return sha.clone();
         }
+        // Working tree alterado: inclui porcelain para invalidar cache do mapa.
+        let wt_hash = sha256_hex(&status.stdout);
+        return format!("dirty-{sha}-{wt_hash}");
     }
 
-    // Dirty ou não-git: hash dos primeiros 32 bytes de dirs.join(",")
+    // Não-git ou git indisponível: hash estável dos dirs (sem working tree).
     let raw = dirs.join(",");
     let bytes = &raw.as_bytes()[..raw.len().min(32)];
     format!("dirty-{}", sha256_hex(bytes))
@@ -244,6 +249,56 @@ mod tests {
         let r1 = git_commit_key(&dirs);
         let r2 = git_commit_key(&dirs);
         assert_eq!(r1, r2);
+    }
+
+    #[test]
+    fn test_git_commit_key_dirty_changes_with_working_tree() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path();
+        std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(repo)
+            .status()
+            .expect("git init");
+        std::process::Command::new("git")
+            .args(["config", "user.email", "test@example.com"])
+            .current_dir(repo)
+            .status()
+            .unwrap();
+        std::process::Command::new("git")
+            .args(["config", "user.name", "Test"])
+            .current_dir(repo)
+            .status()
+            .unwrap();
+        std::fs::write(repo.join("a.txt"), "v1").unwrap();
+        std::process::Command::new("git")
+            .args(["add", "a.txt"])
+            .current_dir(repo)
+            .status()
+            .unwrap();
+        std::process::Command::new("git")
+            .args(["commit", "-qm", "init"])
+            .current_dir(repo)
+            .status()
+            .unwrap();
+
+        let dir = repo.to_string_lossy().to_string();
+        let clean_key = git_commit_key(&[dir.clone()]);
+        assert!(
+            !clean_key.starts_with("dirty-"),
+            "repo limpo deve retornar SHA do HEAD, obtido: {clean_key}"
+        );
+
+        std::fs::write(repo.join("a.txt"), "v2").unwrap();
+        let dirty_key = git_commit_key(&[dir]);
+        assert!(
+            dirty_key.starts_with("dirty-"),
+            "repo dirty deve usar prefixo dirty-, obtido: {dirty_key}"
+        );
+        assert_ne!(
+            clean_key, dirty_key,
+            "chave deve mudar quando o working tree muda"
+        );
     }
 
     #[test]
