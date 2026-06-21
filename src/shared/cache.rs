@@ -283,7 +283,7 @@ mod tests {
             .unwrap();
 
         let dir = repo.to_string_lossy().to_string();
-        let clean_key = git_commit_key(&[dir.clone()]);
+        let clean_key = git_commit_key(std::slice::from_ref(&dir));
         assert!(
             !clean_key.starts_with("dirty-"),
             "repo limpo deve retornar SHA do HEAD, obtido: {clean_key}"
