@@ -79,7 +79,7 @@ pub fn run_proxy_capture(argv: Vec<String>) -> Result<ProxyOutput> {
     };
 
     let filtered = match &filter {
-        Some(config) => pipeline::apply_pipeline(&raw_combined, config),
+        Some(config) => pipeline::apply_pipeline_with(&raw_combined, config, exit_code == 0),
         None => raw_combined.clone(),
     };
 

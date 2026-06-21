@@ -14,6 +14,12 @@ use super::types::FilterConfig;
 /// 7. Limite absoluto de linhas
 /// 8. Mensagem para saída vazia
 pub fn apply_pipeline(input: &str, config: &FilterConfig) -> String {
+    apply_pipeline_with(input, config, true)
+}
+
+/// Igual a `apply_pipeline`, mas permite suprimir o estágio 8 (`on_empty`).
+/// Usado por `run_proxy_capture` quando o subprocesso falhou (exit != 0).
+pub fn apply_pipeline_with(input: &str, config: &FilterConfig, use_on_empty: bool) -> String {
     // Estágio 0: pré-processamento opcional
     let preprocessed;
     let input = if let Some(f) = config.preprocess {
@@ -63,13 +69,16 @@ pub fn apply_pipeline(input: &str, config: &FilterConfig) -> String {
     };
 
     // Estágio 8: mensagem para vazio
-    if s7.trim().is_empty() {
+    apply_on_empty(s7, config, use_on_empty)
+}
+
+fn apply_on_empty(output: String, config: &FilterConfig, use_on_empty: bool) -> String {
+    if output.trim().is_empty() && use_on_empty {
         if let Some(msg) = &config.on_empty {
             return msg.clone();
         }
     }
-
-    s7
+    output
 }
 
 /// Estágio 1: remove códigos de escape ANSI/VT100
@@ -141,19 +150,24 @@ fn filter_lines(input: &str, strip: &[String], keep: &[String]) -> String {
     filtered.join("\n")
 }
 
-/// Estágio 5: truncamento por largura
+/// Estágio 5: truncamento por largura (respeita fronteiras UTF-8)
 fn truncate_lines(input: &str, width: usize) -> String {
     input
         .lines()
-        .map(|line| {
-            if line.len() > width {
-                &line[..width]
-            } else {
-                line
-            }
-        })
+        .map(|line| truncate_line_at(line, width))
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+fn truncate_line_at(line: &str, width: usize) -> &str {
+    if line.len() <= width {
+        return line;
+    }
+    let mut end = width;
+    while end > 0 && !line.is_char_boundary(end) {
+        end -= 1;
+    }
+    &line[..end]
 }
 
 /// Estágio 6: retenção de head/tail
@@ -481,5 +495,28 @@ mod tests {
             result.contains("WARNING: ignorável"),
             "conteúdo original deve estar presente"
         );
+    }
+
+    #[test]
+    fn truncate_lines_respeita_fronteira_utf8() {
+        let line = "a".repeat(99) + "🎉";
+        let input = format!("{line}\noutra linha");
+        let mut config = default_config();
+        config.truncate_lines_at = Some(100);
+
+        let result = apply_pipeline(&input, &config);
+
+        assert!(result.contains(&"a".repeat(99)));
+        assert!(!result.contains('🎉'));
+    }
+
+    #[test]
+    fn on_empty_suprimido_quando_use_on_empty_false() {
+        let mut config = default_config();
+        config.on_empty = Some("ok".to_string());
+
+        let result = apply_pipeline_with("", &config, false);
+
+        assert_eq!(result, "", "falha não deve mascarar saída vazia como ok");
     }
 }
