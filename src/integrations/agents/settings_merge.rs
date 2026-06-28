@@ -118,11 +118,9 @@ pub fn insert_mcp_server(settings: &mut Value, name: &str, command: &str, args: 
     }
     let servers_obj = servers.as_object_mut().expect("mcpServers é object");
 
-    // Se já existe entrada com o mesmo nome marcada como ctx, no-op.
-    if let Some(existing) = servers_obj.get(name) {
-        if is_ctx_hook(existing) {
-            return;
-        }
+    // Se já existe entrada com o mesmo nome, no-op (ctx ou usuário).
+    if servers_obj.contains_key(name) {
+        return;
     }
 
     servers_obj.insert(
@@ -359,5 +357,23 @@ mod tests {
         insert_mcp_server(&mut s, "ctx", "ctx", &["mcp", "serve"]);
         remove_ctx_mcp_servers(&mut s);
         assert_eq!(s, json!({}), "settings deve ficar vazio");
+    }
+
+    #[test]
+    fn mcp_insert_nao_sobrescreve_entrada_existente_do_usuario() {
+        let mut s = json!({
+            "mcpServers": {
+                "ctx": {
+                    "command": "/usr/local/bin/custom-ctx",
+                    "args": ["--custom"]
+                }
+            }
+        });
+        let snapshot = s.clone();
+        insert_mcp_server(&mut s, "ctx", "ctx", &["mcp", "serve"]);
+        assert_eq!(
+            s, snapshot,
+            "entrada existente do usuário não deve ser sobrescrita"
+        );
     }
 }
